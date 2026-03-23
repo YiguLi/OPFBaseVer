@@ -1,0 +1,283 @@
+# IEEE 14-bus 配电网分层强化学习调度配置文件
+
+# ========== 系统基本信息 ==========
+system:
+  name: "IEEE 14-bus Distribution Network"
+  base_mva: 100.0
+  case_file: "case14"
+  
+# ========== 时间设置 ==========
+time:
+  timestep: 5  # 分钟
+  upper_agent_interval: 15  # 上层智能体更新间隔（分钟）
+  lower_agent_interval: 5   # 下层智能体更新间隔（分钟）
+  episode_length: 288  # 一天的总时间步数 (24*60/5)
+
+# ========== 数据文件路径 ==========
+data:
+  electricity_price: "data5min/electricity_price_5min_normalized.csv"
+  wind_solar: "data5min/wind_solar_5min_3days_normalized.csv"
+  
+  # 数据列索引
+  columns:
+    demand: 2           # 负荷需求列（第3列，0-based索引为2）
+    price: 3            # 电价列（第4列）
+    wind_power: 0       # 风力发电列（第1列）
+    solar_power: 1      # 光伏发电列（第2列）
+
+# ========== 发电设备配置 ==========
+generation:
+  # 光伏电站
+  solar:
+    bus: 2
+    max_power: 15.0  # MW
+    enabled: true
+    
+  # 风电站
+  wind:
+    bus: 3
+    max_power: 70.0  # MW
+    enabled: true
+
+# ========== 储能设备配置 ==========
+storage:
+  # BESS (Battery Energy Storage System)
+  bess:
+    bus: 3
+    rated_power: 50.0       # MW (充放电功率)
+    max_capacity: 100.0     # MWh (总储能量)
+    efficiency: 0.95        # 充放电效率
+    soc_min: 0.0           # 最小SOC
+    soc_max: 1.0           # 最大SOC
+    soc_initial: 0.5       # 初始SOC
+    
+    # 经济参数
+    capital_cost: 6311      # CNY/kWh
+    lifetime_cycles: 1344   # 充放电循环次数
+    residual_value: 0.89    # 残值率
+    
+  # PSH (Pumped Storage Hydropower)
+  psh:
+    bus: 4
+    rated_power: 50.0       # MW (充放电功率)
+    max_capacity: 400.0     # MWh (总储能量)
+    efficiency: 0.88        # 抽水蓄能效率
+    soc_min: 0.0           # 最小SOC
+    soc_max: 1.0           # 最大SOC
+    soc_initial: 0.5       # 初始SOC
+    
+    # 启停成本
+    startup_cost: 5000      # CNY
+    shutdown_cost: 5000     # CNY
+
+# ========== 控制设备配置 ==========
+control:
+  # SCB (Switched Capacitor Bank) - 无功补偿装置
+  scb:
+    - bus: 9
+      min_value: 0.0       # MVar
+      max_value: 25.0      # MVar
+      num_levels: 5        # 档位数
+      step_size: 5.0       # MVar，每档步长
+      levels: [0, 5, 10, 15, 20, 25]  # 所有可选档位
+      
+  # OLTC (On-Load Tap Changer) - 有载调压变压器
+  oltc:
+    - branch: "4-7"
+      min_ratio: 0.9
+      max_ratio: 1.1
+      num_levels: 16
+      step_size: 0.0125
+      default_ratio: 0.978  # 原始变比
+      
+    - branch: "4-9"
+      min_ratio: 0.9
+      max_ratio: 1.1
+      num_levels: 16
+      step_size: 0.0125
+      default_ratio: 0.969
+      
+    - branch: "5-6"
+      min_ratio: 0.9
+      max_ratio: 1.1
+      num_levels: 16
+      step_size: 0.0125
+      default_ratio: 0.932
+
+# ========== 负荷配置 ==========
+load:
+  base_max_power: 200.0  # MW，归一化基准功率
+  normalize: true        # 是否使用归一化数据
+  
+  # 有功无功负荷比率（根据初始状态计算）
+  # 从case14.m中提取初始值
+  pq_ratio:
+    bus_1: 0.0        # 无负荷
+    bus_2: 0.585      # Q/P = 12.7/21.7
+    bus_3: 0.202      # Q/P = 19.0/94.2
+    bus_4: -0.082     # Q/P = -3.9/47.8
+    bus_5: 0.211      # Q/P = 1.6/7.6
+    bus_6: 0.670      # Q/P = 7.5/11.2
+    bus_7: 0.0        # 无负荷
+    bus_8: 0.0        # 无负荷
+    bus_9: 0.563      # Q/P = 16.6/29.5
+    bus_10: 0.644     # Q/P = 5.8/9.0
+    bus_11: 0.514     # Q/P = 1.8/3.5
+    bus_12: 0.262     # Q/P = 1.6/6.1
+    bus_13: 0.430     # Q/P = 5.8/13.5
+    bus_14: 0.336     # Q/P = 5.0/14.9
+
+# ========== 运行约束 ==========
+constraints:
+  # 电压约束
+  voltage:
+    min: 0.95  # p.u.
+    max: 1.05  # p.u.
+    
+  # 支路功率约束（暂时不启用）
+  branch_power:
+    enabled: false
+    # max_apparent_power: null  # 如需启用，设置具体值
+    
+  # 功率平衡
+  power_balance:
+    tolerance: 0.01  # MW
+
+# ========== 奖励函数权重 ==========
+reward:
+  # 成本权重
+  grid_trade_weight: 1.0      # 与上级电网交易成本
+  bess_degradation_weight: 1.0  # BESS退化成本
+  psh_operation_weight: 1.0   # PSH运行成本
+  network_loss_weight: 1.0    # 网络损耗成本
+  
+  # 惩罚权重
+  voltage_violation_penalty: 1000.0    # 电压越限惩罚
+  power_violation_penalty: 1000.0      # 功率越限惩罚
+  psh_constraint_penalty: 500.0        # PSH约束违反惩罚
+  
+  # 可行边界违反惩罚系数
+  beta_psh: 100.0              # PSH 曼哈顿距离惩罚系数
+  beta_bess: 100.0             # BESS 曼哈顿距离惩罚系数
+  beta_cost: 100000.0         # 成本约束惩罚系数 β_vio
+
+# ========== 强化学习参数 ==========
+rl:  # TD3 算法参数
+  td3:
+    hidden_dim: 256           # 神经网络隐层维度
+    critic_num_layers: 2      # Critic 网络隐层数量
+    actor_lr: 0.001           # Actor 学习率 (1e-3)
+    critic_lr: 0.001          # Critic 学习率 (1e-3)
+    entropy_weight: 0   # Actor 熵正则权重(0表示关闭)
+    discount: 0.99            # 折扣因子 γ
+    tau: 0.005                # 目标网络软更新系数
+    policy_update_freq: 2     # 策略延迟更新频率（每n次critic更新才更新一次actor）
+    target_noise: 0.2         # 目标策略噪声标准差
+    noise_clip: 0.5           # 目标噪声裁切范围 [-noise_clip, +noise_clip]
+    max_action: 50.0          # 连续动作最大值(PSH和BESS功率范围)
+    
+  # 训练参数
+  training:
+    batch_size: 512            # 训练批次大小
+    buffer_capacity: 100000   # 经验回放缓冲区容量
+    learning_start_step: 1000 # 开始学习的步数(之前使用纯随机探索)
+    
+  # 探索噪声参数(Actor网络的可学习噪声)
+  exploration:
+    initial_log_std: 0.0      # log(std)初始值(std=1.0)
+    min_log_std: -20.0        # log(std)最小值(std≈2e-9)
+    max_log_std: 2.0          # log(std)最大值(std≈7.39)
+  
+  # 上层智能体(协调层)
+  upper_agent:
+    name: "CoordinationAgent"
+    update_interval: 15  # 分钟
+    action_space:
+      psh_power: 
+        min: -50.0  # MW
+        max: 50.0   # MW
+      bess_soc_target:
+        min: 0.0
+        max: 1.0
+    state_space:
+      - electricity_price
+      - total_load
+      - renewable_generation
+      - grid_power
+      - psh_soc
+      - bess_soc
+      
+  # 下层智能体（执行层）
+  lower_agent:
+    name: "ExecutionAgent"
+    update_interval: 5  # 分钟
+    
+    # BESS控制
+    bess_agent:
+      action_space:
+        power:
+          min: -50.0  # MW
+          max: 50.0   # MW
+      state_space:
+        - current_soc
+        - target_soc
+        - electricity_price
+        - renewable_generation
+        
+    # 网络控制
+    network_agent:
+      action_space:
+        scb_level: [0, 1, 2, 3, 4]  # 5个档位
+        oltc_4_7_level: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        oltc_4_9_level: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        oltc_5_6_level: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+      state_space:
+        - bus_voltages
+        - branch_loading
+        - reactive_power
+
+# ========== 仿真设置 ==========
+simulation:
+  random_seed: null  # 使用 null 让训练脚本动态生成（基于时间戳）
+  num_episodes: 1000
+  max_steps_per_episode: 288
+  
+  # 调试选项
+  verbose: true
+  save_results: true
+  results_dir: "results"
+  log_dir: "logs"
+  
+  # Matlab Engine设置
+  matlab:
+    start_background: false
+    shared: false
+    
+# ========== 归一化设置 ==========
+normalization:
+  enabled: true
+  method: "min_max"  # 或 "standard"
+  
+  # 各项数据的归一化基准
+  wind_max: 70.0      # MW
+  solar_max: 15.0     # MW
+  load_max: 200.0     # MW
+  
+# ========== 输出设置 ==========
+output:
+  save_frequency: 10  # 每10个episode保存一次
+  metrics:
+    - total_cost
+    - grid_trade_cost
+    - voltage_violations
+    - power_violations
+    - renewable_utilization
+    - storage_cycles
+    - network_loss
+  
+  plots:
+    - voltage_profile
+    - power_flow
+    - soc_trajectory
+    - cost_breakdown
+    - renewable_generation
